@@ -100,6 +100,12 @@ export default function InvitationPage() {
           >
             Invitation
           </Link>
+          <Link 
+            href="/psv" 
+            className="px-6 py-2.5 bg-white text-stone-700 font-medium rounded-full border border-stone-200 shadow-sm hover:bg-stone-50 transition-all duration-300 min-w-[130px] text-sm text-center"
+          >
+            PSV
+          </Link>
 
           <Link 
             href="/theday" 
@@ -108,12 +114,7 @@ export default function InvitationPage() {
             The Day
           </Link>
 
-          <Link 
-            href="/behind-the-scenes" 
-            className="px-6 py-2.5 bg-white text-stone-700 font-medium rounded-full border border-stone-200 shadow-sm hover:bg-stone-50 transition-all duration-300 min-w-[130px] text-sm text-center"
-          >
-            Behind The Scenes
-          </Link>
+       
         </div>
 
         <div className="mt-10 text-rose-300 text-2xl">❦</div>
