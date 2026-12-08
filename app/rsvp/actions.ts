@@ -1,5 +1,6 @@
 "use server";
 
+import { Redis } from "@upstash/redis";
 import fs from "fs/promises";
 import path from "path";
 
@@ -17,16 +18,22 @@ interface AdminAccount {
   password: string;
 }
 
-const listFilePath = path.join(process.cwd(), "app/rsvp/list.json");
+// Automatically reads UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN from env
+const redis = Redis.fromEnv();
+const REDIS_GUEST_KEY = "wedding:rsvp:guests";
+
+// admin.json is read-only, so reading it from the bundle works fine on Vercel
 const adminFilePath = path.join(process.cwd(), "app/rsvp/admin.json");
 
-// Trims leading/trailing spaces and collapses multiple spaces into one
 function cleanText(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
-// Case-insensitive comparison after whitespace normalization
-function isDuplicateName(list: RsvpGuest[], name: string, excludeId?: number): boolean {
+function isDuplicateName(
+  list: RsvpGuest[],
+  name: string,
+  excludeId?: number
+): boolean {
   const normalizedTarget = cleanText(name).toLowerCase();
   return list.some(
     (item) =>
@@ -35,26 +42,18 @@ function isDuplicateName(list: RsvpGuest[], name: string, excludeId?: number): b
   );
 }
 
-async function readGuestFile(): Promise<RsvpGuest[]> {
+async function readGuestList(): Promise<RsvpGuest[]> {
   try {
-    const content = await fs.readFile(listFilePath, "utf-8");
-    if (!content.trim()) return [];
-    const parsed: unknown = JSON.parse(content);
-    return Array.isArray(parsed) ? (parsed as RsvpGuest[]) : [];
-  } catch (error: unknown) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      await fs.mkdir(path.dirname(listFilePath), { recursive: true });
-      await fs.writeFile(listFilePath, "[]", "utf-8");
-      return [];
-    }
-    console.error("Failed to read list.json:", error);
+    const data = await redis.get<RsvpGuest[]>(REDIS_GUEST_KEY);
+    return Array.isArray(data) ? data : [];
+  } catch (error) {
+    console.error("Failed to read from Redis:", error);
     return [];
   }
 }
 
-async function writeGuestFile(list: RsvpGuest[]): Promise<void> {
-  await fs.mkdir(path.dirname(listFilePath), { recursive: true });
-  await fs.writeFile(listFilePath, JSON.stringify(list, null, 2), "utf-8");
+async function writeGuestList(list: RsvpGuest[]): Promise<void> {
+  await redis.set(REDIS_GUEST_KEY, list);
 }
 
 async function verifyAdminCredentials(
@@ -78,7 +77,6 @@ async function verifyAdminCredentials(
   }
 }
 
-// Public action: Trims whitespace & blocks duplicates before saving
 export async function submitGuestRsvp(input: {
   guestName: string;
   attending: "Attending" | "Declined";
@@ -93,7 +91,7 @@ export async function submitGuestRsvp(input: {
       return { ok: false, error: "Please enter your name." };
     }
 
-    const currentList = await readGuestFile();
+    const currentList = await readGuestList();
 
     if (isDuplicateName(currentList, cleanedName)) {
       return {
@@ -112,7 +110,7 @@ export async function submitGuestRsvp(input: {
       submittedAt: new Date().toISOString(),
     };
 
-    await writeGuestFile([...currentList, newGuest]);
+    await writeGuestList([...currentList, newGuest]);
     return { ok: true };
   } catch (error) {
     console.error("Failed to submit RSVP:", error);
@@ -120,7 +118,6 @@ export async function submitGuestRsvp(input: {
   }
 }
 
-// Protected action: Authenticates against admin.json and returns guest list
 export async function loginAndGetRsvpList(
   username: string,
   password: string
@@ -130,11 +127,10 @@ export async function loginAndGetRsvpList(
     return { ok: false, error: "Invalid username or password." };
   }
 
-  const guests = await readGuestFile();
+  const guests = await readGuestList();
   return { ok: true, guests };
 }
 
-// Protected action: Adds a guest manually with duplicate & whitespace checks
 export async function addAdminGuest(
   username: string,
   password: string,
@@ -158,7 +154,7 @@ export async function addAdminGuest(
   }
 
   try {
-    const currentList = await readGuestFile();
+    const currentList = await readGuestList();
 
     if (isDuplicateName(currentList, cleanedName)) {
       return {
@@ -178,7 +174,7 @@ export async function addAdminGuest(
     };
 
     const updatedList = [...currentList, newEntry];
-    await writeGuestFile(updatedList);
+    await writeGuestList(updatedList);
     return { ok: true, guests: updatedList };
   } catch (error) {
     console.error("Failed to add guest:", error);
@@ -186,7 +182,6 @@ export async function addAdminGuest(
   }
 }
 
-// Protected action: Saves status updates or deletions (also sanitizes strings)
 export async function saveAdminRsvpList(
   username: string,
   password: string,
@@ -204,10 +199,10 @@ export async function saveAdminRsvpList(
       dietaryNotes: cleanText(g.dietaryNotes),
     }));
 
-    await writeGuestFile(sanitizedList);
+    await writeGuestList(sanitizedList);
     return { ok: true };
   } catch (error) {
-    console.error("Failed to update list.json:", error);
+    console.error("Failed to update guest list:", error);
     return { ok: false, error: "Failed to save changes." };
   }
 }
