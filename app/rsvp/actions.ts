@@ -18,17 +18,31 @@ interface AdminAccount {
   password: string;
 }
 
-// Automatically reads UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN from env
-const redis = Redis.fromEnv();
-const REDIS_GUEST_KEY = "wedding:rsvp:guests";
+const redisUrl =
+  process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "";
+const redisToken =
+  process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "";
 
-// admin.json is read-only, so reading it from the bundle works fine on Vercel
+if (!redisUrl || !redisToken) {
+  throw new Error(
+    "Missing KV_REST_API_URL or KV_REST_API_TOKEN in environment variables."
+  );
+}
+
+const redis = new Redis({
+  url: redisUrl,
+  token: redisToken,
+});
+
+const REDIS_GUEST_KEY = "wedding:rsvp:guests";
 const adminFilePath = path.join(process.cwd(), "app/rsvp/admin.json");
 
+// Trims leading/trailing spaces and collapses multiple spaces into one
 function cleanText(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
+// Case-insensitive comparison after whitespace normalization
 function isDuplicateName(
   list: RsvpGuest[],
   name: string,
@@ -77,6 +91,7 @@ async function verifyAdminCredentials(
   }
 }
 
+// Public action: Trims whitespace & blocks duplicates before saving
 export async function submitGuestRsvp(input: {
   guestName: string;
   attending: "Attending" | "Declined";
@@ -114,10 +129,17 @@ export async function submitGuestRsvp(input: {
     return { ok: true };
   } catch (error) {
     console.error("Failed to submit RSVP:", error);
-    return { ok: false, error: "Failed to save RSVP. Please try again." };
+    return {
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Failed to save RSVP. Please try again.",
+    };
   }
 }
 
+// Protected action: Authenticates against admin.json and returns guest list
 export async function loginAndGetRsvpList(
   username: string,
   password: string
@@ -131,6 +153,7 @@ export async function loginAndGetRsvpList(
   return { ok: true, guests };
 }
 
+// Protected action: Adds a guest manually with duplicate & whitespace checks
 export async function addAdminGuest(
   username: string,
   password: string,
@@ -182,6 +205,7 @@ export async function addAdminGuest(
   }
 }
 
+// Protected action: Saves status updates or deletions (also sanitizes strings)
 export async function saveAdminRsvpList(
   username: string,
   password: string,
