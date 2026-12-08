@@ -101,10 +101,10 @@ export default function InvitationPage() {
             Invitation
           </Link>
           <Link 
-            href="/psv" 
+            href="/rsvp" 
             className="px-6 py-2.5 bg-white text-stone-700 font-medium rounded-full border border-stone-200 shadow-sm hover:bg-stone-50 transition-all duration-300 min-w-[130px] text-sm text-center"
           >
-            PSV
+            RSVP
           </Link>
 
           <Link 
